@@ -1,0 +1,73 @@
+[project]
+name = "cyfronet-observability"
+version = "0.1.0"
+description = "JSON log entries and OTLP traces of the Cyfronet Python applications"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
+    "opentelemetry-sdk>=1.45.2,<2",
+    "python-json-logger>=4.2.0,<5",
+    "starlette>=0.45.3",
+]
+
+[project.optional-dependencies]
+aiohttp = ["opentelemetry-instrumentation-aiohttp-client>=0.66b2"]
+celery = [
+    "celery>=5.5,<6",
+    "opentelemetry-instrumentation-celery>=0.66b2",
+]
+fastapi = ["opentelemetry-instrumentation-fastapi>=0.66b2"]
+httpx = ["opentelemetry-instrumentation-httpx>=0.66b2"]
+requests = ["opentelemetry-instrumentation-requests>=0.66b2"]
+sqlalchemy = ["sqlalchemy>=2.0.37,<3"]
+
+[dependency-groups]
+dev = [
+    "black==25.11.0",
+    "fastapi>=0.115.7",
+    "httpx",
+    "isort",
+    "mypy",
+    "pylint",
+    "pytest==8.4.2",
+    "pytest-asyncio==1.3.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cyfronet_observability"]
+
+[tool.black]
+line-length = 79
+
+[tool.isort]
+profile = "black"
+line_length = 79
+src_paths = ["src", "tests"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+
+# Celery has no type information.
+[[tool.mypy.overrides]]
+module = ["celery"]
+ignore_missing_imports = true
+
+[tool.pylint.main]
+py-version = "3.10"
+
+[tool.pylint.'messages control']
+enable = ["useless-suppression"]
+disable = ["similarities", "too-few-public-methods"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+asyncio_mode = "auto"

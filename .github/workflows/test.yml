@@ -1,0 +1,47 @@
+name: Test
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  styles:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.12.23"
+          python-version: "3.10"
+      - run: uv sync --locked --all-extras
+      - run: uv run --no-sync black --check src tests
+      - run: uv run --no-sync isort --check src tests
+      - run: uv run --no-sync pylint src tests
+      - run: uv run --no-sync mypy
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
+        fastapi: ["locked"]
+        include:
+          # The versions of backoffice-ordering-system. This version of
+          # FastAPI has no built-in tracing.
+          - python: "3.12"
+            fastapi: "0.115.7"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.12.23"
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --all-extras
+      - if: matrix.fastapi != 'locked'
+        run: uv pip install "fastapi==${{ matrix.fastapi }}"
+      - run: uv run --no-sync pytest
