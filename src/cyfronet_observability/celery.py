@@ -3,10 +3,15 @@
 import logging
 from time import perf_counter
 
-from celery import current_task, signals
-
 from cyfronet_observability.logs import ProcessLogs
 from cyfronet_observability.traces import ProcessTraces
+
+try:
+    from celery import current_task, signals
+except ImportError as error:
+    raise ImportError(
+        "Install the extra: cyfronet-observability[celery]"
+    ) from error
 
 SYSTEM = "celery"
 

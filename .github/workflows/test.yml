@@ -35,6 +35,9 @@ jobs:
           # FastAPI has no built-in tracing.
           - python: "3.12"
             fastapi: "0.115.7"
+          # The versions of pl-discovery-hub, with Starlette 0.32.
+          - python: "3.10"
+            fastapi: "0.108.0"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -43,5 +46,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked --all-extras
       - if: matrix.fastapi != 'locked'
-        run: uv pip install "fastapi==${{ matrix.fastapi }}"
+        # The test client of an old Starlette needs an old httpx.
+        run: uv pip install "fastapi==${{ matrix.fastapi }}" "httpx<0.28"
       - run: uv run --no-sync pytest

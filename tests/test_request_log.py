@@ -161,3 +161,42 @@ class TestRequestTrace:
             if span.kind is SpanKind.SERVER
         )
         assert read_entries()[-1]["span_id"] == span_id
+
+    @pytest.mark.parametrize("path", ["/items/7", "/unavailable", "/broken"])
+    def test_request_span_has_the_code_fields_of_the_entry(
+        self,
+        traced_client: TestClient,
+        read_entries: ReadEntries,
+        traces: ProcessTraces,
+        exporter: InMemorySpanExporter,
+        path: str,
+    ) -> None:
+        traced_client.get(path)
+        traces.stop()
+
+        attributes = self._request_attributes(exporter)
+        (entry,) = (item for item in read_entries() if "url.path" in item)
+        for name in ("code.namespace", "code.function"):
+            assert attributes[name] == entry[name]
+
+    def test_request_span_has_no_fields_of_the_observers(
+        self,
+        traced_client: TestClient,
+        traces: ProcessTraces,
+        exporter: InMemorySpanExporter,
+    ) -> None:
+        """An observer can give the id of the user. A span must not have a
+        reference to a user."""
+        traced_client.get("/items/7")
+        traces.stop()
+
+        assert "path_length" not in self._request_attributes(exporter)
+
+    @staticmethod
+    def _request_attributes(exporter: InMemorySpanExporter) -> dict[str, Any]:
+        (span,) = (
+            span
+            for span in exporter.get_finished_spans()
+            if span.kind is SpanKind.SERVER
+        )
+        return dict(span.attributes or {})

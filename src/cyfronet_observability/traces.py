@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
 from cyfronet_observability.resource import ServiceResource
+from cyfronet_observability.span_hooks import HTTP_CLIENT_HOOKS
 
 
 class Instrumentor(Protocol):
@@ -28,10 +29,13 @@ class ProcessTraces:
 
     `collector` is the value of OTEL_EXPORTER_OTLP_ENDPOINT. Tracing is off
     without a value, with an empty value, with spaces only and with a value
-    that is equal to false."""
+    that is equal to false, in capital letters or small letters.
+
+    Each instrumentor gets the hooks that remove the query of a URL from the
+    spans of an HTTP client."""
 
     TRACES_PATH = "v1/traces"
-    OFF_VALUES = frozenset({"false", "FALSE", "f", "F", "0", "off", "OFF"})
+    OFF_VALUES = frozenset({"", "false", "f", "0", "off"})
 
     def __init__(
         self,
@@ -50,7 +54,7 @@ class ProcessTraces:
     def endpoint(self) -> Optional[str]:
         """The address that gets the spans: the traces path of the
         collector. With tracing off the address is None."""
-        if not self._collector or self._collector in self.OFF_VALUES:
+        if self._collector.lower() in self.OFF_VALUES:
             return None
         return f"{self._collector.rstrip('/')}/{self.TRACES_PATH}"
 
@@ -77,7 +81,9 @@ class ProcessTraces:
             return
 
         for instrumentor in self._instrumentors:
-            instrumentor.instrument(tracer_provider=self.provider)
+            instrumentor.instrument(
+                tracer_provider=self.provider, **HTTP_CLIENT_HOOKS
+            )
 
     def stop(self) -> None:
         """Send the last batch. The provider then makes no more spans."""

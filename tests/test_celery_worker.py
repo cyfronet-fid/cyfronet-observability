@@ -1,5 +1,5 @@
 # pylint: disable=missing-module-docstring,missing-function-docstring
-from cyfronet_observability.celery_worker import TaskContext
+from cyfronet_observability.celery import TaskContext
 from tests.conftest import WorkerRun
 
 

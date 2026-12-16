@@ -1,11 +1,16 @@
 """The number of the SQL statements of each HTTP request"""
 
+from collections.abc import MutableMapping
 from contextvars import ContextVar
-from typing import Optional
+from typing import Any, Optional
 
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
-from starlette.types import Scope
+try:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+except ImportError as error:
+    raise ImportError(
+        "Install the extra: cyfronet-observability[sqlalchemy]"
+    ) from error
 
 
 class QueryCounter:
@@ -20,7 +25,7 @@ class QueryCounter:
             "query_count", default=None
         )
 
-    async def start(self, _scope: Scope) -> dict[str, int]:
+    async def start(self, _scope: MutableMapping[str, Any]) -> dict[str, int]:
         """Start the count of a new request."""
         count = {"db_query_count": 0, "db_cached_query_count": 0}
         self._count.set(count)

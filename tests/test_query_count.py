@@ -4,7 +4,7 @@ import asyncio
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from cyfronet_observability.query_count import QueryCounter
+from cyfronet_observability.sqlalchemy import QueryCounter
 
 
 class TestQueryCounter:
