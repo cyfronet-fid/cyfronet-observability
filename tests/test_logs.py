@@ -3,6 +3,7 @@ import io
 import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from cyfronet_observability import (
     ProcessTraces,
     RequestContext,
     UvicornLogs,
+    rotating_file_handler,
 )
 
 ReadEntries = Callable[[], list[dict[str, Any]]]
@@ -100,6 +102,16 @@ class TestEntry:
         assert "key" in entry["body"]
         assert "key" not in entry
 
+    def test_message_with_wrong_arguments_goes_without_the_arguments(
+        self,
+    ) -> None:
+        record = logging.makeLogRecord(
+            {"msg": "%d items", "args": ("x",), "levelno": logging.INFO}
+        )
+
+        entry = json.loads(JsonLogFormatter({}).format(record))
+        assert entry["body"] == "%d items"
+
 
 @pytest.mark.usefixtures("logs")
 class TestExtraFields:
@@ -133,6 +145,7 @@ class TestExtraFields:
             "body",
             "service.name",
             "deployment.environment.name",
+            "dh.variant",
         )
         logging.getLogger("app").info(
             "hello", extra={name: "replaced" for name in names}
@@ -141,6 +154,7 @@ class TestExtraFields:
         (entry,) = read_entries()
         assert entry["body"] == "hello"
         assert entry["service.name"] == "web"
+        assert entry["dh.variant"] == "ess"
         assert "replaced" not in entry.values()
 
 
@@ -212,6 +226,60 @@ class TestProcessLogs:
         output = capsys.readouterr()
         assert json.loads(output.out)["body"] == "hello"
         assert output.err == ""
+
+
+@pytest.mark.usefixtures("loggers")
+class TestRotatingFileHandler:
+    """The log file in place of the standard output."""
+
+    def test_entries_go_to_the_file_only(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "log" / "production.jsonl"
+        self._start(rotating_file_handler(path))
+
+        logging.getLogger("app").info("zażółć")
+
+        (line,) = path.read_text(encoding="utf-8").splitlines()
+        assert json.loads(line)["body"] == "zażółć"
+        output = capsys.readouterr()
+        assert output.out == output.err == ""
+
+    def test_file_at_the_size_limit_becomes_an_old_file(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "app.jsonl"
+        self._start(rotating_file_handler(path, size=1, old_files=2))
+
+        for number in range(4):
+            logging.getLogger("app").info("entry %d", number)
+
+        bodies = {
+            file.name: json.loads(file.read_text(encoding="utf-8"))["body"]
+            for file in tmp_path.iterdir()
+        }
+        assert bodies == {
+            "app.jsonl": "entry 3",
+            "app.jsonl.1": "entry 2",
+            "app.jsonl.2": "entry 1",
+        }
+
+    def test_file_that_cannot_open_gives_the_error_output(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        blocked = tmp_path / "log"
+        blocked.write_text("not a directory", encoding="utf-8")
+        self._start(rotating_file_handler(blocked / "app.jsonl"))
+
+        logging.getLogger("app").info("hello")
+
+        assert json.loads(capsys.readouterr().err)["body"] == "hello"
+
+    @staticmethod
+    def _start(handler: logging.Handler) -> None:
+        ProcessLogs(
+            JsonLogFormatter({}), {"app": "INFO"}, handler=handler
+        ).start()
 
 
 @pytest.mark.usefixtures("logs")

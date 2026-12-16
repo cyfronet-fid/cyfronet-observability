@@ -8,11 +8,18 @@ from time import perf_counter
 from typing import Optional, TypeAlias
 from uuid import uuid4
 
-from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from opentelemetry import trace
 
 from cyfronet_observability.context import RequestContext
 from cyfronet_observability.json_formatter import exception_fields
+
+try:
+    from starlette.datastructures import Headers
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
+except ImportError as error:
+    raise ImportError(
+        "Install the extra: cyfronet-observability[web]"
+    ) from error
 
 # Called at the start of each request. The middleware reads the mapping at
 # the end of the request, thus the observer can change the mapping until then.
@@ -59,17 +66,23 @@ class RequestEntry:
         parts = (self._scope["method"], self._scope["path"], self._status)
         return " ".join(str(part) for part in parts if part is not None)
 
+    def code_fields(self) -> dict[str, str]:
+        """The module and the function of the endpoint. The router adds the
+        endpoint to the scope. A request without a route has no endpoint."""
+        endpoint = self._scope.get("endpoint")
+        fields = {
+            "code.namespace": getattr(endpoint, "__module__", None),
+            "code.function": getattr(endpoint, "__qualname__", None),
+        }
+        return {name: value for name, value in fields.items() if value}
+
     def fields(self) -> dict[str, object]:
         """The fields of the entry. The time ends at the call."""
-        # The router adds the endpoint to the scope. A request without a
-        # route has no endpoint.
-        endpoint = self._scope.get("endpoint")
         fields: dict[str, object] = {
             "http.request.method": self._scope["method"],
             "url.path": self._scope["path"],
             "http.response.status_code": self._status,
-            "code.namespace": getattr(endpoint, "__module__", None),
-            "code.function": getattr(endpoint, "__qualname__", None),
+            **self.code_fields(),
             "duration_ms": round((perf_counter() - self._started) * 1000, 2),
         }
         for source in self._sources:
@@ -82,7 +95,11 @@ class RequestEntry:
 class RequestLogMiddleware:
     """ASGI middleware that writes one log entry for each HTTP request, at
     the end of the response. Put the middleware outside the other
-    middlewares: the time of the entry then includes their time."""
+    middlewares: the time of the entry then includes their time.
+
+    The span of the request gets the module and the function of the endpoint
+    too. The span does not get the fields of the observers: a span must not
+    have a reference to a user."""
 
     def __init__(
         self,
@@ -104,6 +121,7 @@ class RequestLogMiddleware:
             return
 
         self._context.start(request_id(scope))
+        span = trace.get_current_span()
         entry = RequestEntry(scope)
         for observer in self._observers:
             entry.include(await observer(scope))
@@ -118,6 +136,8 @@ class RequestLogMiddleware:
         async def send_and_write(message: Message) -> None:
             if message["type"] == "http.response.start":
                 entry.respond(message["status"])
+                # The span can end with the response, before the entry.
+                span.set_attributes(entry.code_fields())
             await send(message)
             if self._ends_response(message):
                 write()
@@ -126,6 +146,7 @@ class RequestLogMiddleware:
             await self._app(scope, receive, send_and_write)
         except Exception as exception:
             entry.fail(exception)
+            span.set_attributes(entry.code_fields())
             raise
         finally:
             # A failed request and a closed connection have no last message.

@@ -1,6 +1,7 @@
 # pylint: disable=missing-function-docstring
 """The fixtures of the tests"""
 
+import asyncio
 import gzip
 import inspect
 import io
@@ -17,8 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import billiard
+import httpx
 import pytest
+import requests
 from celery import Celery
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -40,13 +44,14 @@ from cyfronet_observability import (
     ProcessLogs,
     ProcessTraces,
     RequestContext,
-    RequestLogMiddleware,
     ServiceResource,
     TraceContext,
     UvicornLogs,
+    remove_url_query,
 )
-from cyfronet_observability.celery_worker import CeleryWorker, TaskContext
-from cyfronet_observability.query_count import QueryCounter
+from cyfronet_observability.celery import CeleryWorker, TaskContext
+from cyfronet_observability.sqlalchemy import QueryCounter
+from cyfronet_observability.web import RequestLogMiddleware
 
 Entry = dict[str, Any]
 
@@ -57,6 +62,23 @@ CHANGED_LOGGER_NAMES = (
     *UvicornLogs.LOGGER_NAMES,
     UvicornLogs.ACCESS_LOGGER_NAME,
 )
+
+# ---- Modules ----
+
+
+def import_without(
+    module: str, *packages: str
+) -> subprocess.CompletedProcess[str]:
+    """Import the module in a new process in which Python cannot import the
+    packages."""
+    blocked = "".join(f"sys.modules[{name!r}] = None; " for name in packages)
+    return subprocess.run(
+        [sys.executable, "-c", f"import sys; {blocked}import {module}"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
 
 # ---- Logs and traces ----
 
@@ -194,7 +216,11 @@ def fixture_client(
 def app_with_instrumentation(traces: ProcessTraces) -> FastAPI:
     """Request spans from OpenTelemetry, for each version of FastAPI."""
     app = FastAPI()
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=traces.provider)
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=traces.provider,
+        server_request_hook=remove_url_query,
+    )
     return app
 
 
@@ -225,6 +251,31 @@ def fixture_traced_client(
 ) -> TestClient:
     """A client of an application with traces."""
     return add_routes(request.param(traces), request_context)
+
+
+def get_with_httpx(url: str) -> None:
+    httpx.get(url)
+
+
+def get_with_async_httpx(url: str) -> None:
+    async def get() -> None:
+        async with httpx.AsyncClient() as client:
+            await client.get(url)
+
+    asyncio.run(get())
+
+
+def get_with_requests(url: str) -> None:
+    requests.get(url, timeout=5)
+
+
+def get_with_aiohttp(url: str) -> None:
+    async def get() -> None:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url):
+                pass
+
+    asyncio.run(get())
 
 
 # ---- SQL statements ----
@@ -294,6 +345,19 @@ class CollectorHandler(BaseHTTPRequestHandler):
 
     def log_message(self, *_: object) -> None:
         """Write no access line."""
+
+
+@pytest.fixture(name="server_address")
+def fixture_server_address() -> Iterator[str]:
+    """The address of an HTTP server. The server has no GET method, thus the
+    status of each response is 501."""
+    server = Collector()
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield server.address
+    server.shutdown()
+    thread.join()
+    server.server_close()
 
 
 def run_worker_app() -> None:

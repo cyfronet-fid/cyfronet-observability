@@ -9,6 +9,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 )
 
 from cyfronet_observability import ProcessTraces, ServiceResource
+from cyfronet_observability.span_hooks import HTTP_CLIENT_HOOKS
 
 
 class TestProcessTraces:
@@ -16,7 +17,20 @@ class TestProcessTraces:
 
     @pytest.mark.parametrize(
         "value",
-        [None, "", "  ", "false", "FALSE", "f", "F", "0", "off", "OFF"],
+        [
+            None,
+            "",
+            "  ",
+            "false",
+            "False",
+            "FALSE",
+            "f",
+            "F",
+            "0",
+            "off",
+            "Off",
+            "OFF",
+        ],
     )
     def test_tracing_is_off_without_a_collector_address(
         self, resource: ServiceResource, value: Optional[str]
@@ -38,7 +52,7 @@ class TestProcessTraces:
 
         assert traces.endpoint == f"{collector_address}/v1/traces"
 
-    def test_start_gives_the_provider_to_the_instrumentors(
+    def test_start_gives_the_provider_and_the_hooks_to_the_instrumentors(
         self,
         resource: ServiceResource,
         exporter: InMemorySpanExporter,
@@ -55,7 +69,7 @@ class TestProcessTraces:
         traces.start()
 
         instrumentor.instrument.assert_called_once_with(
-            tracer_provider=traces.provider
+            tracer_provider=traces.provider, **HTTP_CLIENT_HOOKS
         )
         traces.stop()
 

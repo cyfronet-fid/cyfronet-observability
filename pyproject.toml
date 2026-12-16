@@ -10,7 +10,6 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
     "opentelemetry-sdk>=1.45.2,<2",
     "python-json-logger>=4.2.0,<5",
-    "starlette>=0.45.3",
 ]
 
 [project.optional-dependencies]
@@ -22,18 +21,27 @@ celery = [
 fastapi = ["opentelemetry-instrumentation-fastapi>=0.66b2"]
 httpx = ["opentelemetry-instrumentation-httpx>=0.66b2"]
 requests = ["opentelemetry-instrumentation-requests>=0.66b2"]
-sqlalchemy = ["sqlalchemy>=2.0.37,<3"]
+sqlalchemy = [
+    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
+    # The instrumentation imports `sqlalchemy.ext.asyncio`. From version 2.1,
+    # SQLAlchemy installs `greenlet` for that module with the extra only.
+    "sqlalchemy[asyncio]>=2.0.37,<3",
+]
+web = ["starlette>=0.32.0"]
 
 [dependency-groups]
 dev = [
+    "aiohttp",
     "black==25.11.0",
     "fastapi>=0.115.7",
     "httpx",
     "isort",
     "mypy",
+    "packaging",
     "pylint",
     "pytest==8.4.2",
     "pytest-asyncio==1.3.0",
+    "requests",
 ]
 
 [build-system]

@@ -1,10 +1,11 @@
 """JSON log entries and OTLP traces of the Cyfronet Python applications.
 
-Two modules need an extra of the package, thus this module does not import
-them:
+Three modules need an extra of the package, thus this module does not import
+them. Each extra has the same name as its module:
 
-- `cyfronet_observability.query_count` needs the extra `sqlalchemy`.
-- `cyfronet_observability.celery_worker` needs the extra `celery`.
+- `cyfronet_observability.web`
+- `cyfronet_observability.sqlalchemy`
+- `cyfronet_observability.celery`
 """
 
 from cyfronet_observability.context import (
@@ -13,12 +14,11 @@ from cyfronet_observability.context import (
     TraceContext,
 )
 from cyfronet_observability.json_formatter import JsonLogFormatter
+from cyfronet_observability.log_file import rotating_file_handler
 from cyfronet_observability.logs import ProcessLogs, UvicornLogs
-from cyfronet_observability.request_log import (
-    RequestLogMiddleware,
-    RequestObserver,
-)
 from cyfronet_observability.resource import ServiceResource
+from cyfronet_observability.sentry_trace_tag import SentryTraceTag
+from cyfronet_observability.span_hooks import remove_url_query
 from cyfronet_observability.traces import ProcessTraces
 
 __all__ = [
@@ -27,9 +27,10 @@ __all__ = [
     "ProcessLogs",
     "ProcessTraces",
     "RequestContext",
-    "RequestLogMiddleware",
-    "RequestObserver",
+    "SentryTraceTag",
     "ServiceResource",
     "TraceContext",
     "UvicornLogs",
+    "remove_url_query",
+    "rotating_file_handler",
 ]

@@ -47,7 +47,15 @@ class JsonLogFormatter(JsonFormatter):
                 "exc_info": "exception.stacktrace",
             },
             static_fields=dict(resource),
-            reserved_attrs=[*RESERVED_ATTRS, *self.OMITTED_ATTRIBUTES],
+            reserved_attrs=[
+                *RESERVED_ATTRS,
+                *self.OMITTED_ATTRIBUTES,
+                *resource,
+                "timestamp",
+                "severity_text",
+                "severity_number",
+                "body",
+            ],
             json_serializer=partial(json.dumps, separators=(",", ":")),
             json_default=str,
             json_ensure_ascii=False,
@@ -60,19 +68,6 @@ class JsonLogFormatter(JsonFormatter):
         record: logging.LogRecord,
         message_dict: dict[str, Any],
     ) -> None:
-        entry_fields = self._entry_fields(record)
-        log_data.update(entry_fields)
-        super().add_fields(log_data, record, message_dict)
-        # The extra fields of a record must not replace the fields of the
-        # entry.
-        log_data.update(entry_fields)
-        for context in self._contexts:
-            log_data.update(context.fields())
-        if record.exc_info and record.exc_info[1] is not None:
-            log_data.update(exception_fields(record.exc_info[1]))
-
-    def _entry_fields(self, record: logging.LogRecord) -> dict[str, object]:
-        """The fields that each entry has."""
         time = datetime.fromtimestamp(record.created, timezone.utc)
         text, number = next(
             (
@@ -82,13 +77,16 @@ class JsonLogFormatter(JsonFormatter):
             ),
             ("DEBUG", 5),
         )
-        return {
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-            "severity_text": text,
-            "severity_number": number,
-            "body": record.getMessage(),
-            **self.static_fields,
-        }
+        log_data.update(
+            timestamp=time.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            severity_text=text,
+            severity_number=number,
+        )
+        super().add_fields(log_data, record, message_dict)
+        for context in self._contexts:
+            log_data.update(context.fields())
+        if record.exc_info and record.exc_info[1] is not None:
+            log_data.update(exception_fields(record.exc_info[1]))
 
     def process_log_record(self, log_data: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -99,16 +97,24 @@ class JsonLogFormatter(JsonFormatter):
         line = super().format(self._prepared(record))
         return line.encode("utf-8", "backslashreplace").decode("utf-8")
 
-    @staticmethod
-    def _prepared(record: logging.LogRecord) -> logging.LogRecord:
+    @classmethod
+    def _prepared(cls, record: logging.LogRecord) -> logging.LogRecord:
         """A copy of the record that the base class formats correctly. The
         other handlers get the initial record."""
         record = copy(record)
         # A dictionary logged as the message is still the text of the body.
-        if isinstance(record.msg, dict):
-            record.msg, record.args = record.getMessage(), ()
+        record.msg, record.args = cls._text(record), ()
         # With `exc_info=True` and no exception, the stack trace is the text
         # `NoneType: None`.
         if record.exc_info and record.exc_info[1] is None:
             record.exc_info = record.exc_text = None
         return record
+
+    @staticmethod
+    def _text(record: logging.LogRecord) -> str:
+        """The message. If the arguments are not correct for the message,
+        the text is the message without the arguments."""
+        try:
+            return record.getMessage()
+        except (TypeError, ValueError, KeyError):
+            return str(record.msg)
